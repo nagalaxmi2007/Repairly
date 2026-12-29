@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.schemas.repair import RepairResult
 from app.services.gemma import assess_repair_with_gemma
 from app.services.image_validation import validate_uploaded_image
+from app.services.ollama import assess_repair_with_ollama
 from app.services.safety import apply_safety_rules
 
 router = APIRouter(prefix="/api/v1", tags=["repairs"])
@@ -76,10 +77,24 @@ async def create_repair_assessment(
         await image.close()
 
     settings = get_settings()
-    gemma_result = assess_repair_with_gemma(
-        settings=settings,
-        description=clean_description,
-        language=clean_language,
-        image=validated_image,
-    )
-    return apply_safety_rules(clean_description, gemma_result)
+    provider = settings.llm_provider.strip().lower()
+    if provider == "ollama":
+        result = assess_repair_with_ollama(
+            settings=settings,
+            description=clean_description,
+            language=clean_language,
+            image=validated_image,
+        )
+    elif provider == "google":
+        result = assess_repair_with_gemma(
+            settings=settings,
+            description=clean_description,
+            language=clean_language,
+            image=validated_image,
+        )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Unsupported LLM_PROVIDER '{settings.llm_provider}'. Expected 'google' or 'ollama'.",
+        )
+    return apply_safety_rules(clean_description, result)
